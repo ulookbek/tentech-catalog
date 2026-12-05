@@ -1,0 +1,8 @@
+# На Vercel загружается только код сервера — всё остальное (data/, .env*, README) остаётся локально.
+/*
+!/server.js
+!/src
+!/package.json
+!/package-lock.json
+!/vercel.json
+!/.nvmrc

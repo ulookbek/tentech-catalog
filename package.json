@@ -1,0 +1,26 @@
+{
+  "name": "tentech-catalog",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Каталог товаров с админкой",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "migrate": "node --env-file=.env.local scripts/migrate-to-cloud.js"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@upstash/redis": "^1.41.1",
+    "@vercel/blob": "^2.9.0",
+    "compression": "^1.7.5",
+    "express": "^4.21.2",
+    "multer": "^2.0.2",
+    "sharp": "^0.35.5"
+  },
+  "overrides": {
+    "zod": "^4.6.6"
+  }
+}
