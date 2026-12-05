@@ -142,7 +142,6 @@ function page({ title, description, canonical, db, current, body }) {
   );
 }
 
-const COLLATOR = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
 const SORTS = [
   ['', 'По порядку'],
   ['cheap', 'Сначала дешевле'],
@@ -151,15 +150,16 @@ const SORTS = [
 const valueKey = (value) => String(value ?? '').trim().toLowerCase();
 const currentPrice = (product) => priceInfo(product).current;
 
-// Варианты фильтра — значения поля у товаров раздела, без учёта регистра.
-function filterOptions(products, field) {
-  const seen = new Map();
-  for (const p of products) {
-    const key = valueKey(p[field]);
-    if (key && !seen.has(key)) seen.set(key, key[0].toUpperCase() + p[field].trim().slice(1));
-  }
-  return [...seen].sort((a, b) => COLLATOR.compare(a[1], b[1]));
+// Варианты фильтра — из настроек вкладки, в их порядке, и только те, что есть у товаров.
+function filterOptions(products, field, options) {
+  return options
+    .filter((o) => products.some((p) => valueKey(p[field]) === valueKey(o)))
+    .map((o) => [valueKey(o), o]);
 }
+
+// Фильтр нужен, если есть из чего выбрать: два варианта или товары без значения.
+const worthShowing = (products, field, options) =>
+  options.length > 1 || (options.length === 1 && products.some((p) => !valueKey(p[field])));
 
 function filterUrl(base, state, change) {
   const next = { ...state, ...change };
@@ -178,14 +178,13 @@ function chipGroup(label, items, param, base, state) {
   return `<div class="fgroup"><span>${label}</span>${chips}</div>`;
 }
 
-// Фильтры по цвету и размеру показываются, только когда у товаров раздела есть из чего выбрать.
-function applyFilters(all, base, query) {
+function applyFilters(all, category, base, query) {
   const pick = (name, allowed) => {
     const value = typeof query[name] === 'string' ? valueKey(query[name]) : '';
     return allowed.includes(value) ? value : '';
   };
-  const colors = filterOptions(all, 'color');
-  const sizes = filterOptions(all, 'size');
+  const colors = filterOptions(all, 'color', category.colors);
+  const sizes = filterOptions(all, 'size', category.sizes);
   const priced = all.filter((p) => currentPrice(p) != null).length;
   const state = {
     color: pick('color', colors.map(([k]) => k)),
@@ -209,8 +208,8 @@ function applyFilters(all, base, query) {
   }
 
   const groups = [
-    colors.length > 1 ? chipGroup('Цвет', [['', 'Все'], ...colors], 'color', base, state) : '',
-    sizes.length > 1 ? chipGroup('Размер', [['', 'Все'], ...sizes], 'size', base, state) : '',
+    worthShowing(all, 'color', colors) ? chipGroup('Цвет', [['', 'Все'], ...colors], 'color', base, state) : '',
+    worthShowing(all, 'size', sizes) ? chipGroup('Размер', [['', 'Все'], ...sizes], 'size', base, state) : '',
     priced > 1 ? chipGroup('Цена', SORTS, 'sort', base, state) : '',
   ].join('');
   return {
@@ -223,7 +222,7 @@ function applyFilters(all, base, query) {
 function catalog(db, category, query = {}) {
   const base = category === db.categories[0] ? '/' : `/${category.slug}`;
   const all = db.products.filter((p) => p.categoryId === category.id && !p.hidden);
-  const { products, filtered, html } = applyFilters(all, base, query);
+  const { products, filtered, html } = applyFilters(all, category, base, query);
   const list = products.length
     ? `<div class="grid">${products.map((p, i) => card(p, db.settings.currency, i)).join('')}</div>`
     : filtered

@@ -43,6 +43,10 @@ textarea{min-height:140px;resize:vertical;line-height:1.5}
 .photo button{min-height:36px;min-width:36px;padding:4px}
 .note{padding:10px 12px;border-radius:8px;background:#fef3c7;margin-bottom:16px}
 .err{background:#fee2e2}
+[hidden]{display:none!important}
+.cat{padding:12px 0;border-top:1px solid #eef0f3}
+.cat:first-of-type{border-top:0;padding-top:0}
+.cat .row{padding:0;border:0;justify-content:flex-end}
 details summary{cursor:pointer;font-weight:600;font-size:18px}
 details[open] summary{margin-bottom:12px}
 `.replace(/\n/g, '');
@@ -91,6 +95,14 @@ async function send(form, button) {
   }
   location.href = page + (failed ? '?failed=' + failed : '');
 }
+document.addEventListener('change', (e) => {
+  if (e.target.name !== 'categoryId') return;
+  e.target.form.querySelectorAll('[data-cat]').forEach((el) => {
+    const on = el.dataset.cat === e.target.value;
+    el.hidden = !on;
+    el.querySelector('select').disabled = !on;
+  });
+});
 document.addEventListener('submit', (e) => {
   if (e.defaultPrevented) return;
   const form = e.target;
@@ -148,24 +160,32 @@ function priceFields(db, p) {
   );
 }
 
-// Варианты для подсказок: цвета и размеры, уже указанные у товаров, — чтобы одинаковые
-// значения писались одинаково и попадали в один фильтр на сайте.
-function suggestions(db, field, defaults = []) {
-  const seen = new Map();
-  for (const value of [...defaults, ...db.products.map((p) => p[field])]) {
-    const text = String(value ?? '').trim();
-    if (text && !seen.has(text.toLowerCase())) seen.set(text.toLowerCase(), text);
-  }
-  return [...seen.values()].map((v) => `<option value="${esc(v)}">`).join('');
-}
+const ATTRIBUTES = [
+  ['color', 'colors', 'Цвет'],
+  ['size', 'sizes', 'Размер'],
+];
 
-function attributeFields(db, p) {
-  return (
-    `<label>Цвет (для фильтра)<input type="text" name="color" list="colors" maxlength="40" value="${esc(p.color)}" placeholder="например, Светлый"></label>` +
-    `<datalist id="colors">${suggestions(db, 'color', ['Светлый', 'Тёмный'])}</datalist>` +
-    `<label>Размер (для фильтра)<input type="text" name="size" list="sizes" maxlength="40" value="${esc(p.size)}" placeholder="например, 120×60 см"></label>` +
-    `<datalist id="sizes">${suggestions(db, 'size')}</datalist>`
-  );
+// Поля «Цвет» и «Размер» — выпадающие списки из вариантов вкладки. Поля всех вкладок
+// уже в форме; скрипт показывает только поля выбранной вкладки (скрытые не отправляются).
+function attributeFields(db, p, categoryId) {
+  return db.categories
+    .flatMap((c) =>
+      ATTRIBUTES.map(([field, list, label]) => {
+        const own = c.id === categoryId;
+        const options = [...c[list]];
+        const value = own ? p[field] || '' : '';
+        if (value && !options.some((o) => o.toLowerCase() === value.toLowerCase())) options.push(value);
+        if (!options.length) return '';
+        const items = options
+          .map((o) => `<option${o === value ? ' selected' : ''}>${esc(o)}</option>`)
+          .join('');
+        return (
+          `<label data-cat="${c.id}"${own ? '' : ' hidden'}>${label}` +
+          `<select name="${field}"${own ? '' : ' disabled'}><option value="">— не указан —</option>${items}</select></label>`
+        );
+      })
+    )
+    .join('');
 }
 
 function descriptionField(value) {
@@ -232,7 +252,7 @@ function dashboard(db, category) {
       '<form method="post" action="/admin/products" enctype="multipart/form-data" data-create><div class="cols">' +
       '<label>Название<input type="text" name="title" maxlength="120" required></label>' +
       priceFields(db, {}) +
-      attributeFields(db, {}) +
+      attributeFields(db, {}, category.id) +
       `<label>Вкладка<select name="categoryId">${categoryOptions(db, category.id)}</select></label></div>` +
       descriptionField('') +
       '<label>Фото для карусели (можно выбрать несколько)<input type="file" name="photos" accept="image/*" multiple></label>' +
@@ -244,9 +264,12 @@ function dashboard(db, category) {
       const url = `/admin/categories/${c.id}`;
       const count = db.products.filter((p) => p.categoryId === c.id).length;
       return (
-        `<div class="row wrap"><form class="grow" method="post" action="${url}">` +
-        `<input type="text" name="name" value="${esc(c.name)}" maxlength="40" required aria-label="Название вкладки">` +
-        '<button class="ghost">Сохранить</button></form>' +
+        `<div class="cat"><form id="cat-${c.id}" method="post" action="${url}"><div class="cols">` +
+        `<label>Название<input type="text" name="name" value="${esc(c.name)}" maxlength="40" required></label>` +
+        `<label>Цвета для фильтра<input type="text" name="colors" value="${esc(c.colors.join(', '))}" placeholder="например: Светлый, Тёмный"></label>` +
+        `<label>Размеры для фильтра<input type="text" name="sizes" value="${esc(c.sizes.join(', '))}" placeholder="например: 120×60, 140×70"></label>` +
+        '</div></form><div class="row">' +
+        `<button class="ghost" form="cat-${c.id}">Сохранить</button>` +
         post(`${url}/move?dir=up`, '↑', { disabled: i === 0, title: 'Левее' }) +
         post(`${url}/move?dir=down`, '↓', { disabled: i === db.categories.length - 1, title: 'Правее' }) +
         post(`${url}/delete`, '✕', {
@@ -255,7 +278,7 @@ function dashboard(db, category) {
           title: count > 0 ? 'Сначала удалите или перенесите товары' : 'Удалить вкладку',
           confirm: 'Удалить вкладку?',
         }) +
-        '</div>'
+        '</div></div>'
       );
     })
     .join('');
@@ -264,6 +287,8 @@ function dashboard(db, category) {
     'Админка',
     productsSection +
       '<section><h2>Вкладки</h2>' +
+      '<p class="muted">Цвета и размеры пишите через запятую. Они появятся в карточке товара ' +
+      'выпадающим списком и фильтром на сайте. Пустое поле — у вкладки нет такого фильтра.</p>' +
       categoryRows +
       '<form class="row" method="post" action="/admin/categories">' +
       '<input class="grow" style="margin-top:0" type="text" name="name" maxlength="40" placeholder="Новая вкладка, например «Диваны»" required>' +
@@ -305,7 +330,7 @@ function product(db, p, { failed = 0 } = {}) {
       `<section><h2>Товар</h2><form method="post" action="${url}"><div class="cols">` +
       `<label>Название<input type="text" name="title" value="${esc(p.title)}" maxlength="120" required></label>` +
       priceFields(db, p) +
-      attributeFields(db, p) +
+      attributeFields(db, p, p.categoryId) +
       `<label>Вкладка<select name="categoryId">${categoryOptions(db, p.categoryId)}</select></label>` +
       `</div>${descriptionField(p.description)}<button>Сохранить</button></form>` +
       (p.hidden ? '' : `<p class="muted">На сайте: <a href="/p/${p.id}" target="_blank" rel="noopener">страница товара</a></p>`) +

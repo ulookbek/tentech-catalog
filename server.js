@@ -122,7 +122,7 @@ admin.post(
   wrap(async (req, res) => {
     const name = cleanText(req.body.name, 40);
     if (!name) return res.redirect('/admin');
-    const category = { id: store.newId(), slug: store.uniqueSlug(req.db, name), name };
+    const category = { id: store.newId(), slug: store.uniqueSlug(req.db, name), name, colors: [], sizes: [] };
     req.db.categories.push(category);
     await store.save(req.db);
     res.redirect(`/admin?cat=${category.id}`);
@@ -136,8 +136,10 @@ admin.post(
     if (name && name !== req.category.name) {
       req.category.name = name;
       req.category.slug = store.uniqueSlug(req.db, name, req.category.id);
-      await store.save(req.db);
     }
+    req.category.colors = store.parseOptions(req.body.colors);
+    req.category.sizes = store.parseOptions(req.body.sizes);
+    await store.save(req.db);
     res.redirect(`/admin?cat=${req.category.id}`);
   })
 );
@@ -195,8 +197,8 @@ admin.post(
       title,
       price: parsePrice(req.body.price),
       salePrice: parsePrice(req.body.salePrice),
-      color: cleanText(req.body.color, 40),
-      size: cleanText(req.body.size, 40),
+      color: store.pickOption(category.colors, req.body.color),
+      size: store.pickOption(category.sizes, req.body.size),
       description: cleanDescription(req.body.description),
       images: saved,
     };
@@ -217,12 +219,13 @@ admin.post(
     if (title) req.product.title = title;
     req.product.price = parsePrice(req.body.price);
     req.product.salePrice = parsePrice(req.body.salePrice);
-    req.product.color = cleanText(req.body.color, 40);
-    req.product.size = cleanText(req.body.size, 40);
     req.product.description = cleanDescription(req.body.description);
-    if (req.db.categories.some((c) => c.id === req.body.categoryId)) {
-      req.product.categoryId = req.body.categoryId;
-    }
+    const category =
+      req.db.categories.find((c) => c.id === req.body.categoryId) ||
+      req.db.categories.find((c) => c.id === req.product.categoryId);
+    req.product.categoryId = category.id;
+    req.product.color = store.pickOption(category.colors, req.body.color, req.product.color);
+    req.product.size = store.pickOption(category.sizes, req.body.size, req.product.size);
     await store.save(req.db);
     res.redirect(`/admin/products/${req.product.id}`);
   })

@@ -129,8 +129,8 @@ function seed() {
   return {
     settings: { name: 'Tentech', currency: 'сом' },
     categories: [
-      { id: newId(), slug: 'kresla', name: 'Кресла' },
-      { id: newId(), slug: 'stoly', name: 'Столы' },
+      { id: newId(), slug: 'kresla', name: 'Кресла', colors: ['Светлый', 'Тёмный'], sizes: [] },
+      { id: newId(), slug: 'stoly', name: 'Столы', colors: [], sizes: [] },
     ],
     products: [],
   };
@@ -142,6 +142,11 @@ async function load() {
     db = seed();
     await backend.write(db);
   }
+  // Вкладки, созданные до появления фильтров: у кресел сразу есть «Светлый / Тёмный».
+  for (const category of db.categories) {
+    category.colors ??= category.slug === 'kresla' ? ['Светлый', 'Тёмный'] : [];
+    category.sizes ??= [];
+  }
   // Фото, загруженные до появления облачного режима, хранили только id.
   for (const product of db.products) {
     for (const img of product.images) {
@@ -150,6 +155,25 @@ async function load() {
     }
   }
   return db;
+}
+
+// Варианты фильтра из текста «Светлый, Тёмный» (через запятую или с новой строки).
+function parseOptions(text) {
+  const seen = new Map();
+  for (const part of String(text ?? '').split(/[,\n]/)) {
+    const value = part.trim().slice(0, 40);
+    if (value && !seen.has(value.toLowerCase())) seen.set(value.toLowerCase(), value);
+  }
+  return [...seen.values()].slice(0, 30);
+}
+
+// Значение поля товара: только из вариантов вкладки (или прежнее, если вариант убрали из списка).
+function pickOption(options, value, previous = '') {
+  const text = String(value ?? '').trim().toLowerCase();
+  if (!text) return '';
+  const match = options.find((o) => o.toLowerCase() === text);
+  if (match) return match;
+  return previous && previous.toLowerCase() === text ? previous : '';
 }
 
 function uniqueSlug(db, name, exceptId) {
@@ -185,5 +209,7 @@ module.exports = {
   clearFails: backend.clearFails,
   newId,
   uniqueSlug,
+  parseOptions,
+  pickOption,
   move,
 };
